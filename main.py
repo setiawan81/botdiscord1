@@ -1,9 +1,6 @@
 import discord
-from discord.ext import commands, tasks
-from dotenv import load_dotenv
+from discord.ext import tasks
 import os
-
-load_dotenv()
 
 TOKEN = os.getenv("TOKEN")
 
@@ -11,102 +8,63 @@ GUILD_ID = 1204922265247162410
 VOICE_CHANNEL_ID = 1204922266547265538
 
 intents = discord.Intents.default()
-intents.guilds = True
 intents.voice_states = True
-intents.message_content = True
+intents.guilds = True
 
-bot = commands.Bot(
-    command_prefix="!",
-    intents=intents
-)
+bot = discord.Client(intents=intents)
 
-@bot.event
-async def on_ready():
+voice_client = None
 
-    print(f"Login sebagai {bot.user}")
 
-    if not reconnect_voice.is_running():
-        reconnect_voice.start()
+async def connect_voice():
+    global voice_client
 
     guild = bot.get_guild(GUILD_ID)
 
-    if guild:
+    if guild is None:
+        print("Server tidak ditemukan")
+        return
 
-        channel = guild.get_channel(VOICE_CHANNEL_ID)
+    channel = guild.get_channel(VOICE_CHANNEL_ID)
 
-        if channel:
+    if channel is None:
+        print("Voice channel tidak ditemukan")
+        return
 
-            vc = guild.voice_client
+    try:
+        if voice_client is None:
+            voice_client = await channel.connect()
+            print(f"Masuk VC: {channel.name}")
 
-            if vc is None:
+        elif not voice_client.is_connected():
+            voice_client = await channel.connect()
+            print(f"Reconnect VC: {channel.name}")
 
-                try:
-                    await channel.connect(reconnect=True)
-                    print("Bot masuk voice channel")
+    except Exception as e:
+        print("VC ERROR:", e)
 
-                except Exception as e:
-                    print(e)
-
-@tasks.loop(seconds=30)
-async def reconnect_voice():
-
-    for guild in bot.guilds:
-
-        channel = guild.get_channel(VOICE_CHANNEL_ID)
-
-        if channel:
-
-            vc = guild.voice_client
-
-            if vc is None or not vc.is_connected():
-
-                try:
-
-                    await channel.connect(reconnect=True)
-
-                    print("Reconnect berhasil")
-
-                except Exception as e:
-
-                    print(e)
-
-@bot.command()
-async def ping(ctx):
-
-    await ctx.send("Pong!")
-
-@bot.command()
-async def join(ctx):
-
-    if ctx.author.voice:
-
-        channel = ctx.author.voice.channel
-
-        vc = ctx.voice_client
-
-        if vc is None:
-
-            await channel.connect(reconnect=True)
-
-            await ctx.send("Bot masuk voice channel")
-
-@bot.command()
-async def leave(ctx):
-
-    if ctx.voice_client:
-
-        await ctx.voice_client.disconnect()
-
-        await ctx.send("Bot keluar voice channel")
 
 @bot.event
-async def on_disconnect():
+async def on_ready():
+    print(f"Login sebagai {bot.user}")
 
-    print("Bot disconnect")
+    await connect_voice()
 
-@bot.event
-async def on_resumed():
+    if not reconnect_vc.is_running():
+        reconnect_vc.start()
 
-    print("Bot reconnect")
+
+@tasks.loop(seconds=20)
+async def reconnect_vc():
+    global voice_client
+
+    try:
+        if voice_client is None or not voice_client.is_connected():
+            print("Reconnect voice...")
+            await connect_voice()
+
+    except Exception as e:
+        print("Reconnect Error:", e)
+
 
 bot.run(TOKEN)
